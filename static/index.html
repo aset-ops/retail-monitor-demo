@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Retail Monitor | Demo</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1019;--panel:#121c2a;--line:#243246;--text:#e9f0f8;--muted:#91a4bb;--healthy:#5ee0ae;--critical:#ff858b;--warning:#f7c56d;--unknown:#a6b3c5}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px system-ui,sans-serif}main{max-width:1240px;margin:auto;padding:32px}header{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:22px}h1{font-size:27px;margin:0}h2{font-size:17px;margin:0 0 14px}p{margin:7px 0;color:var(--muted)}.badge{font-size:12px;padding:6px 10px;border:1px solid var(--line);border-radius:20px;color:var(--muted);white-space:nowrap}section{margin:24px 0}.summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:12px}.tile,.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}.tile strong{font-size:29px;display:block;margin-top:10px}.healthy{color:var(--healthy)}.critical{color:var(--critical)}.warning{color:var(--warning)}.unknown{color:var(--unknown)}.tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}input,select,button,a.btn{font:inherit;border:1px solid var(--line);border-radius:8px;background:#182536;color:var(--text);padding:9px 12px}button,a.btn{cursor:pointer;text-decoration:none}button:hover,a.btn:hover{border-color:#5ee0ae}input:focus,button:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid #5ee0ae;outline-offset:2px}.layout{display:grid;grid-template-columns:minmax(0,2fr) minmax(270px,1fr);gap:16px}.table{overflow-x:auto}table{border-collapse:collapse;width:100%;white-space:nowrap}th,td{padding:12px 8px;border-bottom:1px solid var(--line);text-align:left}th{color:var(--muted);font-weight:500;font-size:12px}td{font-size:13px}.link{padding:4px;background:none;border:0;color:var(--text);text-align:left;text-decoration:underline;text-underline-offset:3px}.pill{border-radius:12px;background:#202c3c;padding:4px 7px;font-size:12px}.incident{padding:11px 0;border-bottom:1px solid var(--line)}.incident small{display:block;color:var(--muted);margin-bottom:4px}.chart{height:100px;display:flex;align-items:flex-end;gap:3px;border-bottom:1px solid var(--line);margin:18px 0 8px}.bar{background:#55b7e5;flex:1;border-radius:3px 3px 0 0}.details{margin-top:20px}dl{display:grid;grid-template-columns:1fr 1fr;gap:10px}dt{color:var(--muted)}dd{margin:0;text-align:right}.error{color:var(--critical)}@media(max-width:850px){main{padding:18px}.layout{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+<header><div><h1>Retail Monitor</h1><p>Infrastructure overview · Network / video / POS / storage</p></div><span class="badge">Portfolio demo · Synthetic data</span></header>
+<section class="summary" id="summary" aria-label="Fleet summary"></section>
+<section class="layout">
+<div class="panel"><h2>Branch overview</h2><div class="tools"><input id="search" aria-label="Search branch or region" placeholder="Search branch or region"><select id="filter" aria-label="Filter by status"><option value="all">All statuses</option><option value="critical">Critical</option><option value="warning">Warning</option><option value="unknown">Unreachable</option><option value="healthy">Healthy</option></select><a class="btn" href="/report.csv">Export CSV</a></div><div class="table"><table><thead><tr><th>Branch</th><th>Status</th><th>Cameras</th><th>POS</th><th>Mbps</th><th>Disk °C</th></tr></thead><tbody id="rows"></tbody></table></div><p id="empty" hidden>No branches match this filter.</p></div>
+<aside class="panel"><h2>Problem center</h2><div id="incidents"></div><div class="details" id="details" aria-live="polite"><p>Select a branch to inspect its metrics.</p></div></aside>
+</section>
+<p id="notice" role="status">Loading simulated data…</p>
+</main>
+<script>
+let sites=[];
+const el=id=>document.getElementById(id);
+const labels={healthy:'Healthy',critical:'Critical',warning:'Warning',unknown:'Unreachable'};
+const rank={critical:0,unknown:1,warning:2,healthy:3};
+const fmt=v=>v==null?'—':String(v);
+const count=(a,b)=>a==null?'—':a+'/'+b;
+function render(){
+  const tiles=[['Branches',sites.length,''],...Object.entries(labels).map(([key,label])=>[label,sites.filter(s=>s.status===key).length,key])];
+  el('summary').replaceChildren(...tiles.map(([label,total,status])=>{
+    const div=document.createElement('div');div.className='tile';
+    const labelNode=document.createElement('span');labelNode.textContent=label;
+    const num=document.createElement('strong');num.className=status;num.textContent=total;
+    div.append(labelNode,num);return div;
+  }));
+  const query=el('search').value.toLowerCase(),filter=el('filter').value;
+  const matches=sites.filter(s=>(filter==='all'||s.status===filter)&&(s.name+' '+s.region).toLowerCase().includes(query)).sort((a,b)=>rank[a.status]-rank[b.status]);
+  el('rows').replaceChildren(...matches.map(s=>{
+    const row=document.createElement('tr'), name=document.createElement('td'), button=document.createElement('button');
+    button.className='link';button.textContent=s.name;button.onclick=()=>inspect(s);name.append(button);row.append(name);
+    for(const value of [labels[s.status],count(s.camera_online,s.camera_total),count(s.pos_online,s.pos_total),fmt(s.download),fmt(s.disk_temp)]){
+      const cell=document.createElement('td');cell.textContent=value;
+      if(row.children.length===1)cell.className=s.status;row.append(cell);
+    }return row;
+  }));el('empty').hidden=!!matches.length;
+}
+function inspect(s){
+  const pane=el('details');pane.replaceChildren();
+  const title=document.createElement('h2');title.textContent=s.name+' · '+s.region;pane.append(title);
+  const list=document.createElement('dl');
+  for(const [label,value] of [['Availability',labels[s.status]],['Download (Mbps)',fmt(s.download)],['Upload (Mbps)',fmt(s.upload)],['Latency (ms)',fmt(s.latency)],['Disk temperature (°C)',fmt(s.disk_temp)],['Pending sectors',fmt(s.pending)]]){
+    const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=label;dd.textContent=value;list.append(dt,dd);
+  }pane.append(list);
+  if(s.history.length){const chart=document.createElement('div');chart.className='chart';chart.setAttribute('role','img');chart.setAttribute('aria-label','Illustrative hourly download history');
+    const max=Math.max(...s.history.map(h=>h.download),1);
+    for(const h of s.history){const bar=document.createElement('div');bar.className='bar';bar.style.height=(h.download/max*100)+'%';bar.title=h.hour+':00 · '+h.download+' Mbps';chart.append(bar);}
+    const cap=document.createElement('p');cap.textContent='24h simulated download history';pane.append(chart,cap);
+  }else{const p=document.createElement('p');p.textContent='No telemetry while gateway is unreachable.';pane.append(p);}
+}
+async function start(){
+  try{const response=await fetch('/api/sites');if(!response.ok)throw Error('API unavailable');sites=await response.json();render();
+  const incidents=sites.flatMap(s=>s.alerts.map(a=>({s,...a}))).sort((a,b)=>rank[a.severity]-rank[b.severity]);
+  el('incidents').replaceChildren(...incidents.map(a=>{
+    const div=document.createElement('div'),small=document.createElement('small'),line=document.createElement('span');div.className='incident';small.textContent=a.s.name;line.textContent=a.message;line.className=a.severity;div.append(small,line);return div;
+  }));el('notice').textContent='All measurements are fictional. No production systems are connected.';
+  }catch(e){el('notice').textContent='Could not load demo telemetry. Reload after starting app.py.';el('notice').className='error';}
+}
+el('search').addEventListener('input',render);el('filter').addEventListener('change',render);start();
+</script>
+</body>
+</html>
