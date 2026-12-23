@@ -1,0 +1,11 @@
+{
+  "site": "Lab-01",
+  "region": "Local test",
+  "server": "http://127.0.0.1:8000",
+  "interval": 60,
+  "disk_path": ".",
+  "smart_device": null,
+  "network_probe": {"host": "127.0.0.1", "port": 8000},
+  "cameras": [],
+  "pos": []
+}

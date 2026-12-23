@@ -5,6 +5,10 @@ import csv
 import io
 import json
 import random
+import argparse
+import hmac
+import os
+from collector import Telemetry
 
 STATIC = Path(__file__).parent / "static"
 
@@ -35,15 +39,21 @@ def evaluate(site):
         add("critical", f'{site["camera_total"] - site["camera_online"]} camera(s) offline')
     if site["pos_online"] < site["pos_total"]:
         add("critical", f'{site["pos_total"] - site["pos_online"]} register(s) offline')
-    if site["pending"] > 0:
+    if site.get("smart_ok") is False:
+        add("critical", "SMART health check failed")
+    if site["pending"] is not None and site["pending"] > 0:
         add("critical", "Disk has pending sectors")
-    if site["disk_temp"] >= 65:
+    if site["disk_temp"] is not None and site["disk_temp"] >= 65:
         add("critical", "Disk temperature high")
-    elif site["disk_temp"] >= 55:
+    elif site["disk_temp"] is not None and site["disk_temp"] >= 55:
         add("warning", "Disk temperature elevated")
-    if site["download"] < 10 or site["latency"] >= 120:
+    if site.get("disk_used_percent") is not None and site["disk_used_percent"] >= 95:
+        add("critical", "Disk space critically low")
+    elif site.get("disk_used_percent") is not None and site["disk_used_percent"] >= 85:
+        add("warning", "Disk space running low")
+    if site.get("network_ok") is False or (site["download"] is not None and site["download"] < 10) or (site["latency"] is not None and site["latency"] >= 120):
         add("critical", "Internet quality degraded")
-    elif site["download"] < 25 or site["latency"] >= 70:
+    elif (site["download"] is not None and site["download"] < 25) or (site["latency"] is not None and site["latency"] >= 70):
         add("warning", "Internet quality reduced")
     return alerts
 
@@ -64,20 +74,55 @@ def dataset():
 def csv_report(sites):
     out = io.StringIO()
     writer = csv.writer(out)
-    writer.writerow(["branch", "region", "status", "download_mbps", "latency_ms", "disk_celsius", "alerts"])
+    writer.writerow(["branch", "region", "status", "download_mbps", "latency_ms", "disk_celsius", "disk_used_pct", "alerts"])
     for s in sites:
         writer.writerow([s["name"], s["region"], s["status"], s["download"], s["latency"],
-                         s["disk_temp"], "; ".join(a["message"] for a in s["alerts"])])
+                         s["disk_temp"], s.get("disk_used_percent"), "; ".join(a["message"] for a in s["alerts"])])
     return out.getvalue()
 
+def live_dataset(store):
+    sites = store.latest()
+    for site in sites:
+        site["alerts"] = evaluate(site)
+        site["status"] = ("unknown" if not site["online"] else
+                          "critical" if any(a["severity"] == "critical" for a in site["alerts"]) else
+                          "warning" if site["alerts"] else "healthy")
+    return sites
+
 class Handler(BaseHTTPRequestHandler):
+    mode = "demo"
+    token = None
+    telemetry = None
+
+    def sites(self):
+        return dataset() if self.mode == "demo" else live_dataset(self.telemetry)
+
+    def do_POST(self):
+        if self.path != "/api/ingest" or self.mode != "live":
+            self.send_error(404)
+            return
+        if not hmac.compare_digest(self.headers.get("Authorization", ""), "Bearer " + self.token):
+            self.send_error(401)
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= 16384:
+                raise ValueError("length")
+            self.telemetry.ingest(json.loads(self.rfile.read(length)))
+        except (ValueError, TypeError, UnicodeDecodeError):
+            self.send_error(400)
+            return
+        self.send_response(200)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     def do_GET(self):
         if self.path == "/":
             body, mime = (STATIC / "index.html").read_bytes(), "text/html; charset=utf-8"
         elif self.path == "/api/sites":
-            body, mime = json.dumps(dataset()).encode(), "application/json"
+            body, mime = json.dumps({"mode": self.mode, "sites": self.sites()}).encode(), "application/json"
         elif self.path == "/report.csv":
-            body, mime = csv_report(dataset()).encode(), "text/csv; charset=utf-8"
+            body, mime = csv_report(self.sites()).encode(), "text/csv; charset=utf-8"
         else:
             self.send_error(404)
             return
@@ -90,5 +135,16 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 if __name__ == "__main__":
-    print("Retail Monitor demo: http://localhost:8000")
-    ThreadingHTTPServer(("127.0.0.1", 8000), Handler).serve_forever()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--demo", action="store_true")
+    parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--db", default="monitor.db")
+    args = parser.parse_args()
+    if not args.demo:
+        Handler.mode = "live"
+        Handler.token = os.environ.get("MONITOR_TOKEN")
+        if not Handler.token or len(Handler.token) < 16:
+            parser.error("Set MONITOR_TOKEN to a random secret of at least 16 characters")
+        Handler.telemetry = Telemetry(args.db)
+    print(f"Retail Monitor ({Handler.mode}): http://localhost:{args.port}", flush=True)
+    ThreadingHTTPServer(("127.0.0.1", args.port), Handler).serve_forever()
