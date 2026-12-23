@@ -10,7 +10,7 @@
 </head>
 <body>
 <main>
-<header><div><h1>Retail Monitor</h1><p>Infrastructure overview · Network / video / POS / storage</p></div><span id="mode" class="badge">Connecting…</span></header>
+<header><div><h1>Retail Monitor</h1><p>Infrastructure overview · Network / video / POS / storage</p></div><a class="btn" href="/smart">Disks &amp; SMART</a><span id="mode" class="badge">Connecting…</span></header>
 <section class="summary" id="summary" aria-label="Fleet summary"></section>
 <section class="layout">
 <div class="panel"><h2>Branch overview</h2><div class="tools"><input id="search" aria-label="Search branch or region" placeholder="Search branch or region"><select id="filter" aria-label="Filter by status"><option value="all">All statuses</option><option value="critical">Critical</option><option value="warning">Warning</option><option value="unknown">Unreachable</option><option value="healthy">Healthy</option></select><a class="btn" href="/report.csv">Export CSV</a></div><div class="table"><table><thead><tr><th>Branch</th><th>Status</th><th>Cameras</th><th>POS</th><th>Network</th><th>Disk</th></tr></thead><tbody id="rows"></tbody></table></div><p id="empty" hidden>No branches match this filter.</p></div>

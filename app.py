@@ -9,6 +9,7 @@ import argparse
 import hmac
 import os
 from collector import Telemetry
+from smart import disk_health
 
 STATIC = Path(__file__).parent / "static"
 
@@ -60,6 +61,12 @@ def evaluate(site):
 def dataset():
     result = []
     for index, site in enumerate(demo_sites()):
+        if site["online"]:
+            site.update(smart_ok=True, disk_kind="HDD", power_on_hours=8400+index*310,
+                        reallocated=18 if index==3 else 0, uncorrectable=2 if index==3 else 0,
+                        disk_used_percent=91 if index==3 else 36+index*4, wear_percent=None)
+        health, reasons = disk_health(site)
+        site.update(disk_status=health, disk_reasons=reasons)
         alerts = evaluate(site)
         status = "unknown" if not site["online"] else (
             "critical" if any(a["severity"] == "critical" for a in alerts) else
@@ -83,6 +90,7 @@ def csv_report(sites):
 def live_dataset(store):
     sites = store.latest()
     for site in sites:
+        site["disk_status"], site["disk_reasons"] = disk_health(site)
         site["alerts"] = evaluate(site)
         site["status"] = ("unknown" if not site["online"] else
                           "critical" if any(a["severity"] == "critical" for a in site["alerts"]) else
@@ -119,6 +127,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/":
             body, mime = (STATIC / "index.html").read_bytes(), "text/html; charset=utf-8"
+        elif self.path == "/smart":
+            body, mime = (STATIC / "smart.html").read_bytes(), "text/html; charset=utf-8"
         elif self.path == "/api/sites":
             body, mime = json.dumps({"mode": self.mode, "sites": self.sites()}).encode(), "application/json"
         elif self.path == "/report.csv":

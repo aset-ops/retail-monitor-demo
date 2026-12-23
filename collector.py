@@ -33,7 +33,7 @@ class Telemetry:
         for kind in ("camera", "pos"):
             if out[kind + "_online"] > out[kind + "_total"]:
                 raise ValueError(kind)
-        for key, maximum in (("latency", 60000), ("disk_used_percent", 100), ("disk_temp", 150), ("pending", 10**12)):
+        for key, maximum in (("latency", 60000), ("disk_used_percent", 100), ("disk_temp", 150), ("pending", 10**12), ("uncorrectable", 10**12), ("reallocated", 10**12), ("power_on_hours", 10**12), ("wear_percent", 1000)):
             value = payload.get(key)
             if value is not None and (type(value) not in (int, float) or not math.isfinite(value) or not 0 <= value <= maximum):
                 raise ValueError(key)
@@ -43,6 +43,10 @@ class Telemetry:
             if value is not None and type(value) is not bool:
                 raise ValueError(key)
             out[key] = value
+        kind = payload.get("disk_kind")
+        if kind is not None and kind not in ("HDD", "SSD", "NVMe"):
+            raise ValueError("disk_kind")
+        out["disk_kind"] = kind
         return out
 
     def ingest(self, payload):
@@ -63,7 +67,7 @@ class Telemetry:
                 site["history"] = [{"hour": time.strftime("%H:%M", time.localtime(ts)), "latency": json.loads(data)["latency"]} for ts, data in reversed(rows)]
                 if not site["online"]:
                     site["history"] = []
-                    for key in ("camera_online", "pos_online", "latency", "disk_used_percent", "disk_temp", "pending", "network_ok", "smart_ok"):
+                    for key in ("camera_online", "pos_online", "latency", "disk_used_percent", "disk_temp", "pending", "network_ok", "smart_ok", "uncorrectable", "reallocated", "power_on_hours", "wear_percent"):
                         site[key] = None
                 result.append(site)
             return result

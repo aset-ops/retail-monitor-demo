@@ -43,6 +43,14 @@ with tempfile.TemporaryDirectory() as d:
             assert page.locator("#rows tr").count()>0
             assert all("Critical" in row for row in page.locator("#rows tr").all_text_contents())
             page.locator("#filter").select_option("all")
+        page.goto(f"http://127.0.0.1:{sample.server_port}/smart")
+        page.get_by_role("button",name="Branch 01 HDD Normal").click()
+        assert page.locator("#detail .status").inner_text()=="Normal"
+        page.screenshot(path="docs/smart-normal.jpg",type="jpeg",quality=88,full_page=True)
+        page.get_by_role("button",name="Branch 04 HDD Critical").click()
+        assert page.locator("#detail .status").inner_text()=="Critical"
+        assert "Pending sectors: 4" in page.locator("#detail .callout").inner_text()
+        page.screenshot(path="docs/smart-critical.jpg",type="jpeg",quality=88,full_page=True)
         browser.close()
     for server in (live,sample):server.shutdown();server.server_close()
 print("Browser QA and screenshots passed.")

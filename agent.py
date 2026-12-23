@@ -20,20 +20,31 @@ def probe(endpoint):
         return {"reachable": False, "ms": None}
 
 
+def parse_smart(data):
+    attrs = {a.get("id"): a.get("raw", {}).get("value")
+             for a in data.get("ata_smart_attributes", {}).get("table", [])}
+    nvme = data.get("nvme_smart_health_information_log", {})
+    rotation = data.get("rotation_rate")
+    kind = "NVMe" if nvme else "SSD" if rotation == 0 else "HDD" if rotation else None
+    return {
+        "disk_temp": data.get("temperature", {}).get("current", nvme.get("temperature")),
+        "smart_ok": data.get("smart_status", {}).get("passed"),
+        "pending": attrs.get(197), "uncorrectable": attrs.get(198),
+        "reallocated": attrs.get(5), "disk_kind": kind,
+        "power_on_hours": data.get("power_on_time", {}).get("hours", nvme.get("power_on_hours")),
+        "wear_percent": nvme.get("percentage_used"),
+    }
+
+
 def read_smart(device):
     if not device or not shutil.which("smartctl"):
-        return None, None, None
+        return {}
     try:
         p = subprocess.run(["smartctl", "-j", "-H", "-A", "--", device],
                            capture_output=True, text=True, timeout=15, check=False)
-        data = json.loads(p.stdout)
-        temp = data.get("temperature", {}).get("current")
-        health = data.get("smart_status", {}).get("passed")
-        attrs = data.get("ata_smart_attributes", {}).get("table", [])
-        pending = next((a.get("raw", {}).get("value") for a in attrs if a.get("id") == 197), None)
-        return temp, pending, health
-    except (OSError, subprocess.TimeoutExpired, ValueError, TypeError):
-        return None, None, None
+        return parse_smart(json.loads(p.stdout))
+    except (OSError, subprocess.TimeoutExpired, ValueError, TypeError, AttributeError):
+        return {}
 
 
 def collect(config):
@@ -41,14 +52,14 @@ def collect(config):
     cameras = [probe(x) for x in config.get("cameras", [])]
     pos = [probe(x) for x in config.get("pos", [])]
     link = probe(config["network_probe"]) if config.get("network_probe") else {}
-    temp, pending, smart_ok = read_smart(config.get("smart_device"))
+    smart = read_smart(config.get("smart_device"))
     return {
         "name": config["site"], "region": config.get("region", "Lab"),
         "camera_total": len(cameras), "camera_online": sum(x["reachable"] for x in cameras),
         "pos_total": len(pos), "pos_online": sum(x["reachable"] for x in pos),
         "network_ok": link.get("reachable"), "latency": link.get("ms"),
         "disk_used_percent": round(100 * usage.used / usage.total, 1),
-        "disk_temp": temp, "pending": pending, "smart_ok": smart_ok,
+        **smart,
     }
 
 
